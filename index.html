@@ -667,6 +667,7 @@
             <div class="card"><span>Balls</span><b id="sb">1</b></div>
             <div class="card hi"><span>Best balls</span><b id="sbb">1</b></div>
             <div class="card promo">
+              <small>Not Ad</small>
               <p style="font-size: 17px; color: #ffd166;">Enjoying the game?</p>
               <a
                 class="lnk"
@@ -1680,7 +1681,7 @@
           mdir = -1;
         }
         lb2.scrollLeft = mpos;
-      }
+      }//
       // Restore the saved player, load leaderboard data, and start animation.
       nm.value = player;
       const saved = loadSave();
@@ -1695,7 +1696,7 @@
           ". Pick up right where you left off.";
         document.getElementById("go").textContent = "Continue playing";
       }
-      renderLB();
+      renderLB();//aahhhhh hh  ttt hhht aahht the quick bth the quick thh the qu the qui
       loadTop();
       init = true;
       setInterval(() => {
