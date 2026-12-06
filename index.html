@@ -678,6 +678,7 @@
               >
             </div>
             <div class="card promo">
+              <small>Not Ad</small>
               <p style="font-size: 17px; color: #ffd166;">Hate the game?</p>
               <a
                 class="lnk"
@@ -718,6 +719,11 @@
       // Paste your database URL below, e.g. https://my-game-default-rtdb.firebaseio.com
       // Leave it as-is and the game still works, saving scores on this device only.
       const DB_URL = "https://maddy-blast-default-rtdb.firebaseio.com";
+      // This game's section of the database. Every player record is also tagged with
+      // GAME_ID, and the game ignores any record whose tag doesn't match, so it is easy
+      // to confirm we're reading from / writing to the right place.
+      const GAME_ID = "maddy_blast_classic";
+      const GAME_PATH = "/games/" + GAME_ID + "/scores";
       // Players who've paid get a money emoji next to their score.
       // Add names here (capitalization doesn't matter).
       const PAYERS = ["hannah"];
@@ -820,6 +826,40 @@
         }
         lbt.replaceChildren(...trs);
       }
+      // Keep only records tagged for this game.
+      function onlyThisGame(d) {
+        const out = {};
+        for (const [k, r] of Object.entries(d || {}))
+          if (r && r.game === GAME_ID) out[k] = r;
+        return out;
+      }
+      // Recompute everyone's rank (1 = most hits, ties broken by turns) and store it on
+      // each record as `rank`, plus `rankChange` = old rank - new rank (positive = moved
+      // up). Only records whose rank actually changed are written; a record that has
+      // never been ranked gets rankChange 0. Nothing here is displayed yet.
+      async function updateRanks() {
+        const all = onlyThisGame(await tf(GAME_PATH + ".json"));
+        const list = Object.entries(all)
+          .filter(([, r]) => typeof r.h === "number")
+          .sort(
+            ([ka, a], [kb, b]) =>
+              b.h - a.h || (b.t || 0) - (a.t || 0) || (ka < kb ? -1 : 1),
+          );
+        const patch = {};
+        list.forEach(([k, r], i) => {
+          const rank = i + 1;
+          if (r.rank !== rank) {
+            patch[k + "/rank"] = rank;
+            patch[k + "/rankChange"] =
+              typeof r.rank === "number" ? r.rank - rank : 0;
+          }
+        });
+        if (Object.keys(patch).length)
+          await tf(GAME_PATH + ".json", {
+            method: "PATCH",
+            body: JSON.stringify(patch),
+          });
+      }
       async function tf(path, opt) {
         const c = new AbortController(),
           t = setTimeout(() => c.abort(), 5000);
@@ -834,8 +874,9 @@
       async function loadTop() {
         if (!ONLINE) return;
         try {
-          remote =
-            (await tf("/scores.json?orderBy=%22h%22&limitToLast=50")) || {};
+          remote = onlyThisGame(
+            await tf(GAME_PATH + ".json?orderBy=%22h%22&limitToLast=50"),
+          );
           remoteOK = true;
         } catch (e) {
           remoteOK = false;
@@ -846,14 +887,24 @@
         if (!ONLINE || !player) return;
         const r = scores[key(player)];
         if (!r) return;
-        const body = JSON.stringify({ n: r.n, t: r.t, b: r.b, h: r.h });
+        const body = JSON.stringify({
+          n: r.n,
+          t: r.t,
+          b: r.b,
+          h: r.h,
+          game: GAME_ID,
+        });
         if (body === lastPush) return;
         lastPush = body;
         try {
-          await tf("/scores/" + encodeURIComponent(key(player)) + ".json", {
-            method: "PUT",
+          // PATCH only touches these fields, so rank / rankChange are left alone.
+          await tf(GAME_PATH + "/" + encodeURIComponent(key(player)) + ".json", {
+            method: "PATCH",
             body,
           });
+          try {
+            await updateRanks();
+          } catch (e) {}
           loadTop();
         } catch (e) {
           lastPush = "";
@@ -863,9 +914,9 @@
         if (!ONLINE) return;
         try {
           const r = await tf(
-            "/scores/" + encodeURIComponent(key(player)) + ".json",
+            GAME_PATH + "/" + encodeURIComponent(key(player)) + ".json",
           );
-          if (r && typeof r.h == "number") {
+          if (r && r.game === GAME_ID && typeof r.h == "number") {
             const o = rec();
             scores[key(player)] = {
               n: player,
@@ -1620,8 +1671,12 @@
       nm.addEventListener("input", () => nm.classList.remove("err"));
       nm.addEventListener("focus", () => ov.classList.add("kb"));
       nm.addEventListener("blur", () => {
-        ov.classList.remove("kb");
-        setTimeout(fit, 300);
+        // Wait before un-shrinking the screen. Doing it instantly moves the Play
+        // button out from under the finger/cursor and the tap on it gets lost.
+        setTimeout(() => {
+          if (document.activeElement !== nm) ov.classList.remove("kb");
+          fit();
+        }, 600);
       });
       function openLB() {
         lbm.hidden = false;
