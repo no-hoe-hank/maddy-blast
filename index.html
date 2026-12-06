@@ -1003,12 +1003,22 @@
         bestHits = Math.max(bestHits, hits);
         if (level - 1 > best) best = level - 1;
         if (!player) return;
-        scores[key(player)] = { n: player, t: best, b: bestBalls, h: bestHits };
+        const playerKey = key(player),
+          previousHighScore = scores[playerKey]?.h || 0;
+        scores[playerKey] = { n: player, t: best, b: bestBalls, h: bestHits };
         try {
           localStorage.setItem("rb_scores", JSON.stringify(scores));
         } catch (e) {}
+        if (ONLINE && bestHits > previousHighScore) {
+          const minute = Math.floor(Date.now() / 60000);
+          fetch(
+            `${DB}/games/${GAME_ID}/history/${encodeURIComponent(playerKey)}/${minute}.json`,
+            { method: "PUT", body: JSON.stringify(bestHits) },
+          ).catch(() => {});
+        }
         renderLB();
         push();
+
       }
 
       // ---- Responsive board sizing and layout ----
